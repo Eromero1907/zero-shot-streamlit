@@ -3,3 +3,4 @@ transformers>=4.43
 torch>=2.3 ; platform_system != "Darwin" or platform_machine != "arm64"
 torch>=2.2 ; platform_system == "Darwin" and platform_machine == "arm64"
 pandas>=2.2
+groq>=0.9.0
