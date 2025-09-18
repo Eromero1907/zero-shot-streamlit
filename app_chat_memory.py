@@ -83,17 +83,23 @@ if prompt := st.chat_input("Escribe tu mensaje…"):
 
 st.divider()
 st.markdown(
-    "**Notas:** Este ejemplo mantiene *memoria conversacional* en `st.session_state.messages`. "
-    "Puedes sustituir `rule_based_reply` por un generador real (Transformers, Groq, HF Inference API).\n\n"
-    "**Integrar Transformers local (opcional):**\n"
-    "```python\n"
-    "from transformers import pipeline\n"
-    "gen = pipeline('text-generation', model='distilgpt2')\n"
-    "def llm_reply(history, user_text):\n"
-    "    prompt = '\n'.join([f"{m['role']}: {m['content']}" for m in history if m['role']!='system'])\n"
-    "    prompt += f"\nuser: {user_text}\nassistant:"\n"
-    "    out = gen(prompt, max_new_tokens=120, do_sample=True, top_p=0.9)[0]['generated_text']\n"
-    "    return out.split('assistant:')[-1].strip()[:800]\n"
-    "```\n"
-    "Luego llama `llm_reply(...)` en lugar de `rule_based_reply(...)`."
+    """
+    **Notas:** Este ejemplo mantiene *memoria conversacional* en 
+    `st.session_state.messages`. Puedes sustituir `rule_based_reply` por un 
+    generador real (Transformers, Groq, HF Inference API).
+
+    **Integrar Transformers local (opcional):**
+    ```python
+    from transformers import pipeline
+    gen = pipeline('text-generation', model='distilgpt2')
+
+    def llm_reply(history, user_text):
+        prompt = '\\n'.join([f"{m['role']}: {m['content']}" for m in history if m['role']!='system'])
+        prompt += f"\\nuser: {user_text}\\nassistant:"
+        out = gen(prompt, max_new_tokens=120, do_sample=True, top_p=0.9)[0]['generated_text']
+        return out.split('assistant:')[-1].strip()[:800]
+    ```
+    Luego llama `llm_reply(...)` en lugar de `rule_based_reply(...)`.
+    """
 )
+
