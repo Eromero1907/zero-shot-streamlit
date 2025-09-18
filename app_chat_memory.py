@@ -1,105 +1,121 @@
-import streamlit as st
+import os
 from typing import List, Dict
 
-st.set_page_config(page_title="Chat con Memoria (Streamlit)", page_icon="💬", layout="centered")
-st.title("💬 Chatbot con Memoria en Streamlit")
-st.caption("Ejercicio 3 — Memoria conversacional usando st.session_state")
+import streamlit as st
+from groq import Groq
 
-# ---- Sidebar: opciones y acciones
-st.sidebar.header("⚙️ Opciones")
-system_prompt = st.sidebar.text_area(
-    "Instrucciones del sistema (opcional)",
-    value=(
-        "Eres un asistente amable y conciso. Responde en español y resume si el usuario "
-        "se extiende demasiado."
-    ),
-    height=120,
+st.set_page_config(page_title="Chat con Memoria (Streamlit + API)", page_icon="🔐", layout="centered")
+st.title("🔐 Chatbot con Memoria — usando API Key")
+st.caption("Ejercicio 3 · Memoria conversacional + proveedor Groq (LLMs)")
+
+# -------- Sidebar: proveedor, modelo y API Key
+st.sidebar.header("⚙️ Configuración")
+MODEL = st.sidebar.selectbox(
+    "Modelo Groq",
+    ["llama3-8b-8192", "llama3-70b-8192", "gemma2-9b-it"],
+    index=0,
 )
+TEMPERATURE = st.sidebar.slider("Temperature", 0.0, 1.2, 0.7, 0.1)
+MAX_TOKENS = st.sidebar.slider("Max tokens de respuesta", 64, 1024, 256, 32)
+
+# Cargar una key por defecto desde entorno o secrets si existe
+_default_key = os.getenv("GROQ_API_KEY", "")
+try:
+    _default_key = st.secrets.get("GROQ_API_KEY", _default_key)  # type: ignore[attr-defined]
+except Exception:
+    pass
+
+api_key_input = st.sidebar.text_input(
+    "GROQ_API_KEY",
+    value=st.session_state.get("api_key", _default_key),
+    type="password",
+    help=(
+        "Ingresa tu API Key de Groq. También puedes definirla como variable de entorno "
+        "GROQ_API_KEY o en .streamlit/secrets.toml."
+    ),
+)
+
+if api_key_input:
+    st.session_state["api_key"] = api_key_input
 
 if st.sidebar.button("🧹 Reiniciar conversación"):
     st.session_state.clear()
     st.rerun()
 
-# ---- Inicializar memoria de la conversación
+# -------- Prompt del sistema
+system_prompt = st.sidebar.text_area(
+    "Instrucciones del sistema",
+    value=(
+        "Eres un asistente útil y conciso. Responde en español. Mantén el contexto "
+        "de la conversación y resume si el usuario lo pide."
+    ),
+    height=120,
+)
+
+# -------- Inicializar memoria de mensajes
 if "messages" not in st.session_state:
     st.session_state.messages: List[Dict[str, str]] = []
-    if system_prompt:
-        st.session_state.messages.append({"role": "system", "content": system_prompt})
+    st.session_state.messages.append({"role": "system", "content": system_prompt})
 
-# Permite actualizar el system prompt en caliente (manteniendo historial)
+# Actualiza el system prompt si cambia
 if st.session_state.messages and st.session_state.messages[0]["role"] == "system":
     st.session_state.messages[0]["content"] = system_prompt
-else:
-    if system_prompt:
-        st.session_state.messages.insert(0, {"role": "system", "content": system_prompt})
 
-# ---- Muestra el historial en formato chat (ignorando el system)
+# -------- Mostrar historial (ignorando el system)
 for msg in st.session_state.messages:
     if msg["role"] == "system":
         continue
     with st.chat_message("user" if msg["role"] == "user" else "assistant"):
-        st.markdown(msg["content"]) 
+        st.markdown(msg["content"])
 
-# ---- Motor de respuesta (simple, sin llamadas externas)
-# Para mantenerlo 100% offline por defecto, se usa un bot "reglas" sencillo.
-# Si quieres, puedes conectar Transformers/Groq/HF API; ver notas al final.
+# -------- Cliente Groq
+def get_client() -> Groq:
+    key = st.session_state.get("api_key")
+    if not key:
+        st.warning("Ingresa tu **GROQ_API_KEY** en la barra lateral para enviar mensajes.")
+        st.stop()
+    return Groq(api_key=key)
 
-def rule_based_reply(history: List[Dict[str, str]] , user_text: str) -> str:
-    t = user_text.strip().lower()
-    if not t:
-        return "¿Podrías escribir algo?"
-    if any(w in t for w in ["hola", "buenas", "hey", "qué tal", "buenos días", "buenas tardes"]):
-        return "¡Hola! ¿En qué te ayudo hoy? Recuerda que mantengo el contexto de la conversación."
-    if "resumen" in t or "resume" in t:
-        # Genera un pequeño resumen del historial del usuario
-        user_msgs = [m["content"] for m in history if m["role"] == "user"]
-        joined = " ".join(user_msgs[-6:])
-        if not joined:
-            return "Aún no hay nada que resumir. Conversemos y luego lo resumo."
-        # Mini-resumen heurístico
-        parts = joined.split(". ")
-        top = parts[:3]
-        return "Resumen breve de lo hablado: " + "; ".join(p.strip() for p in top if p.strip()) + "."
-    if "gracias" in t or "thank" in t:
-        return "¡Con gusto! Si necesitas algo más, aquí estoy."
-    # Respuesta por defecto (eco contextual)
-    return (
-        "Entiendo: " + user_text.strip() + ". "
-        "Si quieres que lo resuma, escribe *resumen*. Para reiniciar, usa el botón de la barra lateral."
-    )
 
-# ---- Entrada del usuario
+def llm_reply(messages: List[Dict[str, str]]) -> str:
+    client = get_client()
+    try:
+        resp = client.chat.completions.create(
+            model=MODEL,
+            messages=messages,
+            temperature=TEMPERATURE,
+            max_tokens=MAX_TOKENS,
+        )
+        return resp.choices[0].message.content or "(respuesta vacía)"
+    except Exception as e:
+        return f"Ocurrió un error al llamar al modelo: {e}"
+
+# -------- Entrada del usuario
 if prompt := st.chat_input("Escribe tu mensaje…"):
-    # Guardar turno del usuario
     st.session_state.messages.append({"role": "user", "content": prompt})
 
-    # Generar respuesta (modelo simple por reglas)
     with st.chat_message("assistant"):
-        with st.spinner("Pensando…"):
-            reply = rule_based_reply(st.session_state.messages, prompt)
+        with st.spinner("Consultando el modelo…"):
+            reply = llm_reply(st.session_state.messages)
             st.markdown(reply)
-    # Guardar turno del asistente
     st.session_state.messages.append({"role": "assistant", "content": reply})
 
 st.divider()
 st.markdown(
     """
-    **Notas:** Este ejemplo mantiene *memoria conversacional* en 
-    `st.session_state.messages`. Puedes sustituir `rule_based_reply` por un 
-    generador real (Transformers, Groq, HF Inference API).
+    **Cómo usar API Key**
 
-    **Integrar Transformers local (opcional):**
-    ```python
-    from transformers import pipeline
-    gen = pipeline('text-generation', model='distilgpt2')
+    1. **Local (.env/entorno)**: exporta `GROQ_API_KEY` antes de ejecutar.
+       ```bash
+       setx GROQ_API_KEY "tu_key"      # Windows (PowerShell)
+       export GROQ_API_KEY="tu_key"     # macOS/Linux (bash/zsh)
+       ```
+    2. **Streamlit Cloud**: crea `.streamlit/secrets.toml`:
+       ```toml
+       GROQ_API_KEY = "tu_key"
+       ```
+       y en el código se leerá automáticamente.
 
-    def llm_reply(history, user_text):
-        prompt = '\\n'.join([f"{m['role']}: {m['content']}" for m in history if m['role']!='system'])
-        prompt += f"\\nuser: {user_text}\\nassistant:"
-        out = gen(prompt, max_new_tokens=120, do_sample=True, top_p=0.9)[0]['generated_text']
-        return out.split('assistant:')[-1].strip()[:800]
-    ```
-    Luego llama `llm_reply(...)` en lugar de `rule_based_reply(...)`.
+    > La app exige una API Key válida para funcionar; sin ella se detiene con un aviso.
     """
 )
-
